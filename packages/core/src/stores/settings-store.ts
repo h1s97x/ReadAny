@@ -41,7 +41,7 @@ const defaultTranslationConfig: TranslationConfig = {
 };
 
 export const useSettingsStore = create<SettingsState>()(
-  withPersist("settings", (set, get) => ({
+  withPersist("settings", (set, _get) => ({
     readSettings: defaultReadSettings,
     translationConfig: defaultTranslationConfig,
     settingsUpdatedAt: 0,

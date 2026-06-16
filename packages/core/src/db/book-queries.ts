@@ -1,5 +1,4 @@
 import type { Book } from "../types";
-import { deleteChunks } from "./chunk-queries";
 import {
   getDB,
   getDeviceId,
@@ -8,7 +7,6 @@ import {
   nextUpdatedAt,
   parseJSON,
 } from "./db-core";
-import { deleteThreadsByBookId } from "./thread-queries";
 
 interface BookRow {
   id: string;
@@ -170,7 +168,7 @@ export async function insertBook(book: Book): Promise<void> {
   const now = Date.now();
   await database.execute(
     `INSERT INTO books (id, file_path, format, title, author, publisher, language, isbn, description, cover_url, publish_date, rating, reviews, subjects, total_pages, total_chapters, group_id, added_at, last_opened_at, updated_at, deleted_at, progress, current_cfi, is_vectorized, vectorize_progress, tags, file_hash, sync_status, sync_version, last_modified_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       book.id,
       book.filePath,
@@ -346,8 +344,6 @@ export async function deleteBook(id: string, options: DeleteBookOptions = {}): P
 
     // Keep notes/highlights/bookmarks and reading sessions, but remove chat
     // threads and vector chunks tied to the deleted book payload.
-    await deleteThreadsByBookId(id);
-    await deleteChunks(id);
 
     const deviceId = await getDeviceId();
     const syncVersion = await nextSyncVersion(database, "books");
@@ -382,8 +378,6 @@ export async function deleteBook(id: string, options: DeleteBookOptions = {}): P
   await database.execute("DELETE FROM notes WHERE book_id = ?", [id]);
   await database.execute("DELETE FROM bookmarks WHERE book_id = ?", [id]);
   await database.execute("DELETE FROM reading_sessions WHERE book_id = ?", [id]);
-  await deleteThreadsByBookId(id);
-  await deleteChunks(id);
   await insertTombstone(database, id, "books");
   await database.execute("DELETE FROM books WHERE id = ?", [id]);
 }

@@ -77,39 +77,9 @@ export {
 } from "./bookmark-queries";
 
 export {
-  getThreads,
-  getThread,
-  insertThread,
-  updateThreadTitle,
-  updateThreadMemory,
-  deleteThread,
-  deleteThreadsByBookId,
-} from "./thread-queries";
-
-export {
-  getMessages,
-  insertMessage,
-} from "./message-queries";
-
-export {
   getAllReadingSessions,
   getReadingSessions,
   getReadingSessionsByDateRange,
   insertReadingSession,
   updateReadingSession,
 } from "./session-queries";
-
-export {
-  getChunks,
-  insertChunks,
-  deleteChunks,
-  clearVectorizationFlagsWithoutLocalChunks,
-} from "./chunk-queries";
-
-export {
-  getSkills,
-  insertSkill,
-  upsertSkill,
-  updateSkill,
-  deleteSkill,
-} from "./skill-queries";

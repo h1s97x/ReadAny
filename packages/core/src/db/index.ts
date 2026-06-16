@@ -1,4 +1,5 @@
 export {
+  // Core infrastructure
   initDatabase,
   initLocalDatabase,
   getDB,
@@ -10,13 +11,11 @@ export {
   getActiveDataRoot,
   getDatabaseFilePath,
   cleanupOrphanedSyncRows,
-  ensureNoTransaction,
   getDeviceId,
   // Sync tracking utilities
   nextSyncVersion,
   nextUpdatedAt,
   insertTombstone,
-  // Shared utilities
   parseJSON,
   serializeEmbedding,
   deserializeEmbedding,
@@ -24,6 +23,7 @@ export {
   getBooks,
   getBook,
   getDeletedBookByFileHash,
+  getDeletedBookByTitle,
   insertBook,
   updateBook,
   setBookSyncStatus,
@@ -51,34 +51,10 @@ export {
   getBookmarks,
   insertBookmark,
   deleteBookmark,
-  // Thread queries
-  getThreads,
-  getThread,
-  insertThread,
-  updateThreadTitle,
-  updateThreadMemory,
-  deleteThread,
-  deleteThreadsByBookId,
-  // Message queries
-  getMessages,
-  insertMessage,
   // Reading session queries
   getAllReadingSessions,
   getReadingSessions,
   getReadingSessionsByDateRange,
   insertReadingSession,
   updateReadingSession,
-  // Chunk queries
-  getChunks,
-  insertChunks,
-  deleteChunks,
-  clearVectorizationFlagsWithoutLocalChunks,
-  // Skill queries
-  getSkills,
-  insertSkill,
-  upsertSkill,
-  updateSkill,
-  deleteSkill,
 } from "./database";
-
-export type { HighlightWithBook } from "./database";
