@@ -11,6 +11,8 @@ import "./styles/globals.css";
 import { onLibraryChanged } from "@readany/core/events/library-events";
 import { installFeedbackLogCapture, setFeedbackWorkerUrl } from "@readany/core/feedback";
 import { setPlatformService } from "@readany/core/services";
+import { setTheme as setTauriTheme } from "@tauri-apps/api/app";
+import { shouldSuppressNativeContextMenu } from "./lib/environment";
 import { TauriPlatformService } from "./lib/platform/tauri-platform-service";
 import { syncLegacyDesktopLibraryRootConfig } from "./lib/storage/desktop-library-root";
 import { useLibraryStore } from "./stores/library-store";
@@ -18,8 +20,32 @@ import { flushAllWrites } from "./stores/persist";
 
 installFeedbackLogCapture();
 
+// Suppress the WebView's native context menu in production builds; dev keeps
+// it so the native menu (Inspect Element etc.) stays available for debugging.
+// Editable areas get a slim custom menu (Undo/Cut/Copy/Paste/Select All) from
+// the ContextMenu component; the reader's sandboxed iframe is handled
+// separately in registerIframeEventHandlers. Without this, the OS/WebView2
+// default menu (Inspect etc.) pops up over the app.
+if (shouldSuppressNativeContextMenu) {
+  document.addEventListener("contextmenu", (event) => event.preventDefault(), true);
+}
+
+// Keep the WebView color scheme in sync with the app theme so book CSS that
+// relies on light-dark() / @media(prefers-color-scheme) follows the app theme
+// instead of the OS scheme (e.g. sepia maps to a light scheme, so borders/text
+// in light-mode colors stay visible instead of the OS dark-mode colors).
+function syncSystemTheme() {
+  const theme = document.documentElement.getAttribute("data-theme");
+  void setTauriTheme(theme === "dark" ? "dark" : "light").catch(() => {});
+}
+new MutationObserver(syncSystemTheme).observe(document.documentElement, {
+  attributes: true,
+  attributeFilter: ["data-theme"],
+});
+
 const FEEDBACK_WORKER_FALLBACK = "https://feedback.readany.top";
-const feedbackWorkerUrl = import.meta.env.VITE_FEEDBACK_WORKER_URL?.trim() || FEEDBACK_WORKER_FALLBACK;
+const feedbackWorkerUrl =
+  import.meta.env.VITE_FEEDBACK_WORKER_URL?.trim() || FEEDBACK_WORKER_FALLBACK;
 setFeedbackWorkerUrl(feedbackWorkerUrl);
 
 // Register platform service before any database/core operations
@@ -44,6 +70,10 @@ i18nReady.then(() => {
     // Default to sepia theme
     document.documentElement.setAttribute("data-theme", "sepia");
   }
+
+  // Apply the restored theme to the WebView color scheme (observer above also
+  // keeps it in sync on any later theme switch).
+  syncSystemTheme();
 
   // Restore saved language from platform KV storage
   initI18nLanguage().catch(console.error);

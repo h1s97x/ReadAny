@@ -21,6 +21,7 @@ const defaultReadSettings: ReadSettings = {
   fontSize: 16,
   lineHeight: 1.6,
   fontTheme: "classic",
+  useBookFonts: true,
   viewMode: "paginated",
   paginatedLayout: "double",
   pageMargin: 40,
@@ -28,10 +29,14 @@ const defaultReadSettings: ReadSettings = {
   showTopTitleProgress: true,
   showBottomTimeBattery: true,
   volumeButtonsPageTurn: false,
+  smoothReading: false,
   defaultHighlightColor: "yellow",
 };
 
 function migrateSettingsState(state: SettingsState): SettingsState {
+  if (state.readSettings?.useBookFonts === undefined) {
+    return { ...state, readSettings: { ...state.readSettings, useBookFonts: true } };
+  }
   return state;
 }
 

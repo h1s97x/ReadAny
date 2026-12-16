@@ -81,11 +81,13 @@ export interface ViewSettings {
   customFontFamily?: string; // custom font family (overrides fontTheme)
   customFontFaceCSS?: string; // @font-face CSS to inject (not persisted in store)
   customFontCssUrls?: string[]; // remote font stylesheet URLs to inject into renderer docs
+  useBookFonts?: boolean; // default true: honor the book's own (embedded) fonts
   viewMode: ViewMode;
   paginatedLayout: PaginatedLayout;
   fixedLayoutZoom?: number; // relative zoom multiplier for PDF/CBZ fixed layouts
   pageMargin: number; // px
   paragraphSpacing: number;
+  justifyBodyText?: boolean; // default true: justify eligible reflowable EPUB body paragraphs
 }
 
 export interface ReadSettings extends ViewSettings {
@@ -93,6 +95,14 @@ export interface ReadSettings extends ViewSettings {
   showBottomTimeBattery: boolean;
   volumeButtonsPageTurn: boolean;
   defaultHighlightColor?: HighlightColor;
+  /**
+   * Mobile-only opt-in: smooth reading — enables the foliate `animated`
+   * page-turn transition and the `scroll-inertia` finger-flick physics.
+   * Default false so existing users keep the current (performance-first)
+   * rendering path. Optional so existing persisted settings deserialize
+   * cleanly.
+   */
+  smoothReading?: boolean;
   /**
    * Mobile-only opt-in: when true, the reader scales fontSize by the OS
    * accessibility font scale (PixelRatio.getFontScale()) before rendering.

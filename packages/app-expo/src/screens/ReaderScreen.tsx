@@ -678,8 +678,10 @@ export function ReaderScreen({ route, navigation }: Props) {
             paragraphSpacing: readSettings.paragraphSpacing,
             pageMargin: readSettings.pageMargin,
             fontTheme: readSettings.fontTheme,
+            useBookFonts: readSettings.useBookFonts,
             viewMode: readSettings.viewMode,
             paginatedLayout: readSettings.paginatedLayout,
+            smoothReading: readSettings.smoothReading === true,
           },
         });
 
@@ -688,6 +690,7 @@ export function ReaderScreen({ route, navigation }: Props) {
           foreground: colors.foreground,
           muted: colors.mutedForeground,
           primary: colors.primary,
+          themeMode,
         });
       } catch (err: any) {
         console.error("[ReaderScreen] Failed to load book:", err);
@@ -765,6 +768,7 @@ export function ReaderScreen({ route, navigation }: Props) {
       foreground: colors.foreground,
       muted: colors.mutedForeground,
       primary: colors.primary,
+      themeMode,
     });
   }, [themeMode, webViewReady]);
 

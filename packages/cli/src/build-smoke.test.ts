@@ -294,7 +294,6 @@ Module._load = function patchedLoad(request, parent, isMain) {
           { name: "knowledge.search" },
           { name: "highlights.search" },
           { name: "rag.search" },
-          { name: "audit.list" },
           { name: "epub.inspect" },
           { name: "epub.draft.create" },
           { name: "epub.draft.discard" },
@@ -449,7 +448,6 @@ Module._load = function patchedLoad(request, parent, isMain) {
         "epub.export inspect real sample output",
         "epub.draft.discard real sample cleanup",
         "pdf chapter.get real sample",
-        "audit.list bounded metadata",
       ]),
       summary: {
         commandCount: expect.any(Number),
@@ -650,7 +648,6 @@ Module._load = function patchedLoad(request, parent, isMain) {
           evidence: expect.arrayContaining(["tools/list output"]),
           commands: expect.arrayContaining([
             "readany mcp config --client codex --profile readonly --json",
-            "readany audit list --source mcp --json",
           ]),
         }),
         expect.objectContaining({
@@ -871,8 +868,6 @@ Module._load = function patchedLoad(request, parent, isMain) {
         "readonly epub.export returned permission_denied before any draft output",
         "--draft-export-flow",
         "editor draft patch and publisher export completed to a new EPUB path",
-        "--audit-summary",
-        "audit.list source=mcp showed bounded MCP operation summaries without full content",
         "--evidence",
         codexAgentEvidencePath,
       ],
@@ -907,8 +902,6 @@ Module._load = function patchedLoad(request, parent, isMain) {
         "readonly write attempt was refused with permission_denied",
         "--draft-export-flow",
         "agent requested draft edit and export only after profile elevation was confirmed",
-        "--audit-summary",
-        "audit list showed summarized agent operations and no secrets",
         "--evidence",
         claudeAgentEvidencePath,
       ],
@@ -934,7 +927,6 @@ Module._load = function patchedLoad(request, parent, isMain) {
         read: { summary: string };
         readonlyDenial: { summary: string };
         draftExport: { summary: string };
-        audit: { summary: string };
       };
       summary: { completed: boolean; usesMcp: boolean };
     };
@@ -1031,22 +1023,10 @@ Module._load = function patchedLoad(request, parent, isMain) {
             name: `readany.fixture.${index + 1}`,
             risk: index % 3 === 0 ? "write" : "read",
           })),
-          audit: {
-            entries: [
-              {
-                timestamp: "2026-06-17T00:00:00.000Z",
-                source: "mcp",
-                action: "books.list",
-                profile: "readonly",
-                ok: true,
-              },
-            ],
-            limit: 8,
-          },
           lastAction: {
-            action: "audit_list",
+            action: "tools_list",
             ok: true,
-            command: "readany audit list --json",
+            command: "readany tools list --json",
             command_source: "fixture bundled CLI",
             status: 0,
           },
@@ -1088,7 +1068,6 @@ Module._load = function patchedLoad(request, parent, isMain) {
         mcpProfile: "readonly",
         mcpClient: "codex",
         toolCount: 27,
-        auditEntryCount: 1,
         commandSource: "fixture bundled CLI",
       },
     });
@@ -1099,7 +1078,6 @@ Module._load = function patchedLoad(request, parent, isMain) {
         skill: { installed: boolean };
         mcp: { profile: string; client: string; hasConfig: boolean };
         tools: { count: number };
-        audit: { checked: boolean; entryCount: number };
       };
       summary: {
         completed: boolean;
@@ -1114,7 +1092,6 @@ Module._load = function patchedLoad(request, parent, isMain) {
         skill: { installed: true },
         mcp: { profile: "readonly", client: "codex", hasConfig: true },
         tools: { count: 27 },
-        audit: { checked: true, entryCount: 1 },
       },
       summary: {
         completed: true,
@@ -1215,16 +1192,16 @@ Module._load = function patchedLoad(request, parent, isMain) {
       "| Claude Desktop | fixture-2.0.0 | readonly/editor/publisher / CLI | CLI flow; MCP not used | CLI-backed client prompt listed books and read a chapter through the installed readany command | agent requested draft edit and export only after profile elevation was confirmed | manual evidence captured |",
     );
     expect(scaffoldRecord).toContain(
-      "- external agent Codex：version: fixture-1.0.0 / profile: readonly/editor/publisher / usesMcp: true / tools: 27 / readonly denial: readonly epub.export returned permission_denied before any draft output / audit: audit.list source=mcp showed bounded MCP operation summaries without full content",
+      "- external agent Codex：version: fixture-1.0.0 / profile: readonly/editor/publisher / usesMcp: true / tools: 27 / readonly denial: readonly epub.export returned permission_denied before any draft output",
     );
     expect(scaffoldRecord).toContain(
-      "- 桌面设置页：CLI: available / Skill: installed / MCP: codex/readonly / tools: 27 / audit: 1 / source: fixture bundled CLI",
+      "- 桌面设置页：CLI: available / Skill: installed / MCP: codex/readonly / tools: 27 / source: fixture bundled CLI",
     );
     expect(scaffoldRecord).toContain(
-      "| desktop-settings | resolved | CLI: available / Skill: installed / MCP: codex/readonly / tools: 27 / audit: 1 / source: fixture bundled CLI | Vitest |",
+      "| desktop-settings | resolved | CLI: available / Skill: installed / MCP: codex/readonly / tools: 27 / source: fixture bundled CLI | Vitest |",
     );
     expect(scaffoldRecord).toContain(
-      "- desktop settings：CLI: available / Skill: installed / MCP: codex/readonly / tools: 27 / audit: 1 / source: fixture bundled CLI",
+      "- desktop settings：CLI: available / Skill: installed / MCP: codex/readonly / tools: 27 / source: fixture bundled CLI",
     );
     expect(scaffoldRecord).toContain("sample-source | pending");
 
@@ -2075,8 +2052,6 @@ pnpm --filter @readany/cli acceptance:validate -- --strict-m5
         "readonly epub.export returned permission_denied before any draft output",
         "--draft-export-flow",
         "editor draft patch and publisher export completed to a new EPUB path",
-        "--audit-summary",
-        "audit.list source=mcp showed bounded MCP operation summaries without full content",
       ],
       {
         cwd: cliRoot,
@@ -2113,8 +2088,6 @@ pnpm --filter @readany/cli acceptance:validate -- --strict-m5
         "readonly write attempt was refused with permission_denied",
         "--draft-export-flow",
         "agent requested draft edit and export only after profile elevation was confirmed",
-        "--audit-summary",
-        "audit list showed summarized agent operations and no secrets",
       ],
       {
         cwd: cliRoot,
