@@ -32,7 +32,6 @@ export type TTSSegment = VisibleTTSSegment;
 export type TTSBridgeRef = {
   getVisibleText: () => Promise<string>;
   getVisibleTTSSegments: (alignCfi?: string | null) => Promise<TTSSegment[]>;
-  getChapterParagraphs: () => Promise<Array<{ id: string; text: string; tagName: string }>>;
   getTTSSegmentContext: (
     cfi: string,
     before?: number,
@@ -623,16 +622,7 @@ export function useReaderTTS({
       if (!bridgeRef.current) return;
 
       try {
-        const [chapterParagraphs, visibleText] = await Promise.all([
-          bridgeRef.current.getChapterParagraphs(),
-          bridgeRef.current.getVisibleText(),
-        ]);
-        const chapterText = chapterParagraphs
-          .map((paragraph: { id: string; text: string; tagName: string }) =>
-            normalizeTTSDebugText(paragraph.text),
-          )
-          .filter(Boolean)
-          .join("\n");
+        const visibleText = await bridgeRef.current.getVisibleText();
         const normalizedVisibleText = normalizeTTSDebugText(visibleText);
         const pageSentences = splitNarrationText(normalizedVisibleText)
           .map((sentence) => normalizeTTSDebugText(sentence))
@@ -658,8 +648,6 @@ export function useReaderTTS({
           alignCfi: alignCfi || null,
           targetCfi: targetCfi || null,
           targetTextLength: normalizeTTSDebugText(targetText).length,
-          chapterParagraphCount: chapterParagraphs.length,
-          chapterTextLength: chapterText.length,
           visibleTextLength: normalizedVisibleText.length,
           pageSentenceCount: pageSentences.length,
           rawVisibleSegmentCount: normalizedRawVisibleSegments.length,
@@ -683,7 +671,6 @@ export function useReaderTTS({
             normalizedPlaybackSegments[normalizedPlaybackSegments.length - 1]?.cfi || null,
         });
 
-        logTTSDebugText("[ReaderScreen][TTS][diagnostics] chapter-text", chapterText);
         logTTSDebugText("[ReaderScreen][TTS][diagnostics] visible-text", normalizedVisibleText);
         logTTSDebugSentenceList(
           "[ReaderScreen][TTS][diagnostics] visible-sentences",

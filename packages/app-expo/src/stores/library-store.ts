@@ -141,18 +141,6 @@ async function saveCoverToAppData(bookId: string, coverBlob: Blob): Promise<stri
   return relativePath;
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
-  const chunkSize = 0x8000;
-  let binary = "";
-
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    const chunk = bytes.subarray(i, i + chunkSize);
-    binary += String.fromCharCode(...chunk);
-  }
-
-  return btoa(binary);
-}
-
 const MOBILE_IMPORT_METADATA_MAX_BYTES = 32 * 1024 * 1024;
 
 async function getMobileFileStat(path: string): Promise<{ size: number; md5?: string }> {
@@ -197,7 +185,6 @@ async function extractMobileImportMetadata(params: {
     coverMimeType: null,
   };
 }
-
 
 /**
  * Ensure raw bytes are UTF-8 encoded. Hermes (React Native) only supports
@@ -975,7 +962,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
                 duplicateIndex.byHash.set(fileHash, book);
               }
               console.log(`[importBooks] TXT imported as EPUB: ${title}`);
-
+              continue;
             } catch (convErr) {
               console.error("[importBooks] TXT conversion failed:", convErr);
               throw convErr;
@@ -1073,8 +1060,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
               if (fileHash) {
                 duplicateIndex.byHash.set(fileHash, book);
               }
-                );
-              }
+              console.log(`[importBooks] UMD imported as EPUB: ${title}`);
               continue;
             } catch (convErr) {
               console.error("[importBooks] UMD conversion failed:", convErr);
@@ -1159,7 +1145,18 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
               currentCfi: book.currentCfi,
               tags: book.tags,
               fileHash: book.fileHash,
-              };
+              syncStatus: "local",
+              lastOpenedAt: Date.now(),
+            });
+            debouncedSave("library-books", get().books);
+          } else {
+            await get().addBook(book);
+          }
+          result.imported.push(book);
+          if (fileHash) {
+            duplicateIndex.byHash.set(fileHash, book);
+          }
+        } catch (err) {
           console.error(`Failed to import ${fileInfo.uri}:`, err);
           result.failures.push({
             name: originalName,
@@ -1193,6 +1190,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       await db.updateBook(restoredBook.id, {
         filePath: restoredBook.filePath,
         format: restoredBook.format,
+        meta: restoredBook.meta,
+        deletedAt: undefined,
+        progress: restoredBook.progress,
+        currentCfi: restoredBook.currentCfi,
         tags: restoredBook.tags,
         fileHash: restoredBook.fileHash,
         syncStatus: "local",

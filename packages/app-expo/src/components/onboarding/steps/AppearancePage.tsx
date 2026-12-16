@@ -19,7 +19,7 @@ export function AppearancePage() {
   const { mode: currentTheme, setMode: setTheme, colors } = useTheme();
   const insets = useSafeAreaInsets();
 
-  const handleNext = () => navigation.navigate("AI");
+  const handleNext = () => navigation.navigate("Sync");
   const handlePrev = () => navigation.goBack();
 
   const themes: { id: ThemeMode; name: string; icon: React.ReactNode }[] = [
