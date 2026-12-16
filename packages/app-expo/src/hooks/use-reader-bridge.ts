@@ -106,10 +106,6 @@ export function useReaderBridge(callbacks: ReaderBridgeCallbacks) {
   const pendingSectionTTSSegmentsResolveRef = useRef(
     new Map<string, (segments: VisibleTTSSegment[]) => void>(),
   );
-  const pendingChapterParagraphsResolveRef = useRef<
-    ((paragraphs: Array<{ id: string; text: string; tagName: string }>) => void) | null
-  >(null);
-  const pendingChapterTranslationInjectionResolveRef = useRef(new Map<string, () => void>());
 
   // ─── Send commands to WebView ───
 
@@ -551,99 +547,6 @@ export function useReaderBridge(callbacks: ReaderBridgeCallbacks) {
     [inject],
   );
 
-  const getChapterParagraphs = useCallback(() => {
-    return new Promise<Array<{ id: string; text: string; tagName: string }>>((resolve) => {
-      pendingChapterParagraphsResolveRef.current = resolve;
-
-      webViewRef.current?.injectJavaScript(`
-        (function() {
-          try {
-            if (window.doGetChapterParagraphs) {
-              window.doGetChapterParagraphs();
-            } else {
-              window.ReactNativeWebView.postMessage(JSON.stringify({type:'chapterParagraphs',paragraphs:[],error:'doGetChapterParagraphs not defined'}));
-            }
-          } catch(e) {
-            window.ReactNativeWebView.postMessage(JSON.stringify({type:'chapterParagraphs',paragraphs:[],error:String(e)}));
-          }
-        })();
-        true;
-      `);
-
-      // Timeout fallback
-      setTimeout(() => {
-        if (pendingChapterParagraphsResolveRef.current === resolve) {
-          pendingChapterParagraphsResolveRef.current = null;
-          resolve([]);
-        }
-      }, 5000);
-    });
-  }, []);
-
-  const injectChapterTranslations = useCallback(
-    (
-      results: Array<{ paragraphId: string; originalText: string; translatedText: string }>,
-      visibility = { originalVisible: true, translationVisible: true },
-    ) => {
-      return new Promise<void>((resolve) => {
-        const requestId = createRequestId("chapter-translation-inject");
-        pendingChapterTranslationInjectionResolveRef.current.set(requestId, resolve);
-
-        const payload = JSON.stringify(results);
-        const visibilityPayload = JSON.stringify(visibility);
-        webViewRef.current?.injectJavaScript(`
-          (function() {
-            var requestId = ${JSON.stringify(requestId)};
-            var done = function(error) {
-              try {
-                window.ReactNativeWebView.postMessage(JSON.stringify({
-                  type: 'chapterTranslationsInjected',
-                  requestId: requestId,
-                  error: error || null
-                }));
-              } catch(e) {}
-            };
-            try {
-              if (window.doInjectChapterTranslations) {
-                Promise.resolve(window.doInjectChapterTranslations(${payload}, ${visibilityPayload}))
-                  .then(function() { done(null); })
-                  .catch(function(e) { done(String(e)); });
-              } else {
-                done('doInjectChapterTranslations not defined');
-              }
-            } catch(e) {
-              done(String(e));
-            }
-          })();
-          true;
-        `);
-
-        setTimeout(() => {
-          const pendingResolve =
-            pendingChapterTranslationInjectionResolveRef.current.get(requestId);
-          if (pendingResolve === resolve) {
-            pendingChapterTranslationInjectionResolveRef.current.delete(requestId);
-            resolve();
-          }
-        }, 3000);
-      });
-    },
-    [createRequestId],
-  );
-
-  const removeChapterTranslations = useCallback(() => {
-    webViewRef.current?.injectJavaScript(`
-      (function() {
-        try {
-          if (window.doRemoveChapterTranslations) {
-            window.doRemoveChapterTranslations();
-          }
-        } catch(e) { console.error('[WebView] removeChapterTranslations error:', e); }
-      })();
-      true;
-    `);
-  }, []);
-
   // ─── Ruby Annotation Commands ───
   const setRubyDicts = useCallback((wordDictJson: string | null, charDictJson: string | null) => {
     const wordArg = wordDictJson ? JSON.stringify(wordDictJson) : "null";
@@ -859,45 +762,6 @@ export function useReaderBridge(callbacks: ReaderBridgeCallbacks) {
               }
             }
             break;
-          case "chapterParagraphs":
-            console.log(
-              "[ChapterTranslation] Received chapterParagraphs:",
-              JSON.stringify({
-                count: msg.paragraphs?.length || 0,
-                error: msg.error || "none",
-              }),
-            );
-            if (pendingChapterParagraphsResolveRef.current) {
-              if (msg.error) {
-                console.warn("[ChapterTranslation] WebView error:", msg.error);
-              }
-              pendingChapterParagraphsResolveRef.current(msg.paragraphs || []);
-              pendingChapterParagraphsResolveRef.current = null;
-            } else {
-              console.warn(
-                "[ChapterTranslation] No pending resolve for chapterParagraphs (timed out?)",
-              );
-            }
-            break;
-          case "chapterTranslationsInjected":
-            {
-              const requestId = typeof msg.requestId === "string" ? msg.requestId : null;
-              const pendingResolve = requestId
-                ? pendingChapterTranslationInjectionResolveRef.current.get(requestId)
-                : pendingChapterTranslationInjectionResolveRef.current.values().next().value;
-              if (pendingResolve) {
-                if (msg.error) {
-                  console.warn("[ChapterTranslation] WebView injection error:", msg.error);
-                }
-                pendingResolve();
-                if (requestId) {
-                  pendingChapterTranslationInjectionResolveRef.current.delete(requestId);
-                } else {
-                  pendingChapterTranslationInjectionResolveRef.current.clear();
-                }
-              }
-            }
-            break;
           case "debug":
             console.log("[WebView]", msg.message);
             break;
@@ -943,9 +807,6 @@ export function useReaderBridge(callbacks: ReaderBridgeCallbacks) {
       getSectionTTSSegments,
       setTTSHighlight,
       flashHighlight,
-      getChapterParagraphs,
-      injectChapterTranslations,
-      removeChapterTranslations,
       setRubyDicts,
       injectRuby,
       removeRuby,
@@ -979,9 +840,6 @@ export function useReaderBridge(callbacks: ReaderBridgeCallbacks) {
       getSectionTTSSegments,
       setTTSHighlight,
       flashHighlight,
-      getChapterParagraphs,
-      injectChapterTranslations,
-      removeChapterTranslations,
       setRubyDicts,
       injectRuby,
       removeRuby,

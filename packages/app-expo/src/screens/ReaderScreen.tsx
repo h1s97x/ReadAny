@@ -260,7 +260,6 @@ export function ReaderScreen({ route, navigation }: Props) {
     navigateSearch: (index: number) => void;
     getVisibleText: () => Promise<string>;
     getVisibleTTSSegments: (alignCfi?: string | null) => Promise<TTSSegment[]>;
-    getChapterParagraphs: () => Promise<Array<{ id: string; text: string; tagName: string }>>;
     getTTSSegmentContext: (
       cfi: string,
       before?: number,
