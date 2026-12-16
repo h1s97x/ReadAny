@@ -70,14 +70,9 @@ export interface PerBookSyncOptions {
 const SYNC_ROOT = "/readany/sync";
 const INDEX_PATH = `${SYNC_ROOT}/index.json`;
 const BOOKS_DIR = `${SYNC_ROOT}/books`;
-const THREADS_DIR = `${SYNC_ROOT}/threads`;
-const CHAT_DIR = `${SYNC_ROOT}/chat`;
 const PROFILE_DIR = `${SYNC_ROOT}/profile`;
 const SESSIONS_DIR = `${SYNC_ROOT}/sessions`;
 
-const CHAT_PULLED_DAY_KEY = "perbook:chat-pulled-day";
-const CHAT_MERGED_DAYS_KEY = "perbook:chat-merged-days";
-const CHAT_PUSHED_AT_KEY = "perbook:chat-pushed-at";
 
 const BOOK_LOCAL_EXCLUDED_COLUMNS = ["is_vectorized", "vectorize_progress"];
 const ANNOTATION_TABLES = ["highlights", "notes", "bookmarks"] as const;
@@ -183,22 +178,6 @@ interface BookSyncFile {
   bookmarks: Row[];
   deleted?: Partial<Record<AnnotationTable, DeletedMap>>;
   writerDeviceId: string;
-  updatedAt: number;
-}
-
-interface ThreadRowFile {
-  schemaVersion: 1;
-  threadId: string;
-  thread: Row;
-  writerDeviceId: string;
-  updatedAt: number;
-}
-
-interface ChatDayFile {
-  schemaVersion: 1;
-  date: string;
-  messages: Row[];
-  deleted?: DeletedMap;
   updatedAt: number;
 }
 
@@ -535,31 +514,6 @@ async function applyBookFile(
   return applied;
 }
 
-async function getMetadata(key: string): Promise<string | null> {
-  const db = await getDB();
-  try {
-    const rows = await db.select<{ value: string }>(
-      "SELECT value FROM sync_metadata WHERE key = ?",
-      [key],
-    );
-    return rows[0]?.value ?? null;
-  } catch {
-    return null;
-  }
-}
-
-async function setMetadata(key: string, value: string): Promise<void> {
-  const db = await getDB();
-  try {
-    await db.execute("INSERT OR REPLACE INTO sync_metadata (key, value) VALUES (?, ?)", [
-      key,
-      value,
-    ]);
-  } catch {
-    // Metadata table may not exist on very old schemas.
-  }
-}
-
 export async function runPerBookSync(
   backend: ISyncBackend,
   onProgress?: (progress: SyncProgress) => void,
@@ -602,7 +556,7 @@ export async function runPerBookSync(
 
     // 1. Remote directory skeleton
     progress("检查远程目录...");
-    for (const dir of [BOOKS_DIR, THREADS_DIR, CHAT_DIR, PROFILE_DIR, SESSIONS_DIR]) {
+    for (const dir of [BOOKS_DIR, PROFILE_DIR, SESSIONS_DIR]) {
       try {
         await backend.ensureDirectory?.(dir);
       } catch (error) {
@@ -741,182 +695,11 @@ export async function runPerBookSync(
       }
     }
 
-    // 5. Threads — thread rows only (small files, index markers)
-    progress("同步会话元数据...");
-    const threadRows = await tableRows(db, "threads");
-    const threadMarkers = new Map<string, number>();
-    for (const row of threadRows) {
-      threadMarkers.set(String(row.id), Number(row.updated_at ?? 0));
-    }
-    const threadTombstonesMap = await tableTombstones(db, "threads");
-    const pendingIndexThreads: Record<string, ThreadIndexEntry> = {};
-
-    for (const [threadId, entry] of Object.entries(remoteIndex.threads ?? {})) {
-      const localT = threadMarkers.get(threadId) ?? 0;
-      if (entry.d !== undefined && entry.d >= localT && threadMarkers.has(threadId)) {
-        const { deleteThread } = await import("../db/database");
-        await withDatabaseLockRetry(
-          async () => {
-            await ensureNoTransaction();
-            await deleteThread(threadId);
-          },
-          "apply remote thread deletion",
-        );
-        threadMarkers.delete(threadId);
-        changes++;
-        continue;
-      }
-      if (entry.t === undefined || entry.t <= localT) continue;
-      const file = await backend.getJSON<ThreadRowFile>(`${THREADS_DIR}/${threadId}.json`);
-      if (!file || file.schemaVersion !== 1) continue;
-      await withDatabaseLockRetry(
-        async () => {
-          await ensureNoTransaction();
-          await upsertRecord(db, "threads", file.thread, "id");
-        },
-        "apply thread row",
-      );
-      changes++;
-      await sleep(0);
-    }
-
-    if (!receiveOnly) {
-      for (const thread of threadRows) {
-        const threadId = String(thread.id);
-        const entry = remoteIndex.threads?.[threadId];
-        const markerT = Number(thread.updated_at ?? 0);
-        if (entry?.t !== undefined && markerT <= entry.t) continue;
-        const remote = await backend.getJSON<ThreadRowFile>(`${THREADS_DIR}/${threadId}.json`);
-        const file: ThreadRowFile = {
-          schemaVersion: 1,
-          threadId,
-          thread: mergeItemRows([thread], remote?.thread ? [remote.thread] : undefined, "updated_at")[0],
-          writerDeviceId: deviceId,
-          updatedAt: Date.now(),
-        };
-        await backend.putJSON(`${THREADS_DIR}/${threadId}.json`, file);
-        pendingIndexThreads[threadId] = mergeIndexEntry(entry, { t: markerT });
-        changes++;
-        await sleep(0);
-      }
-      for (const [id, deletedAt] of Object.entries(threadTombstonesMap)) {
-        const entry = remoteIndex.threads?.[id];
-        if (entry?.d !== undefined && entry.d >= deletedAt) continue;
-        pendingIndexThreads[id] = mergeIndexEntry(entry, { d: deletedAt });
-      }
-    }
-
-    // 6. Chat messages — daily files
-    progress("同步聊天记录...");
-    {
-      const pulledDay = (await getMetadata(CHAT_PULLED_DAY_KEY)) ?? "";
-      const mergedDaysRaw = await getMetadata(CHAT_MERGED_DAYS_KEY);
-      const mergedDayVersions: Record<string, number> = mergedDaysRaw
-        ? JSON.parse(mergedDaysRaw)
-        : {};
-
-      // Pull: every remote day file that is past our cursor, or whose file
-      // changed under the cursor (offline devices write old days).
-      const dayEntries = await backend
-        .listDir(CHAT_DIR)
-        .catch(() => [] as RemoteFile[]);
-      const dayFiles = dayEntries
-        .filter((e) => !e.isDirectory && /^\d{4}-\d{2}-\d{2}\.json$/.test(e.name))
-        .map((e) => ({ day: e.name.replace(/\.json$/, ""), lastModified: e.lastModified }))
-        .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
-
-      for (const { day, lastModified } of dayFiles) {
-        const pastCursor = day > pulledDay;
-        // Cheap up-front filter for the days under our cursor: the PROPFIND
-        // listing already carries lastModified, so most unchanged days can be
-        // skipped without downloading the file at all.
-        //
-        // lastModified is only a hint — it has second granularity and comes
-        // from the server clock — so it can produce a false negative when a
-        // write lands in the same second as the recorded version. The
-        // authoritative check is the payload's own `updatedAt`, which is read
-        // below from the body we already fetched. A day skipped here is one
-        // whose modified time is not newer than the version we applied, which
-        // is the same conclusion the payload check would reach.
-        const mergedVersion = mergedDayVersions[day] ?? 0;
-        if (!pastCursor && lastModified > 0 && lastModified <= mergedVersion) continue;
-
-        const file = await backend.getJSON<ChatDayFile>(`${CHAT_DIR}/${day}.json`);
-        if (!file || file.schemaVersion !== 1) continue;
-        // Now that the body is in hand, confirm against the real version.
-        if (!pastCursor && !(file.updatedAt > mergedVersion)) continue;
-        await withDatabaseLockRetry(
-          async () => {
-            await ensureNoTransaction();
-            for (const message of file.messages ?? []) {
-              const rows = await db.select<{ created_at: number }>(
-                "SELECT created_at FROM messages WHERE id = ?",
-                [String(message.id)],
-              );
-              if (rows.length === 0) {
-                try {
-                  await upsertRecord(db, "messages", message, "id");
-                  changes++;
-                } catch (error) {
-                  if (!isForeignKeyConstraintError(error)) throw error;
-                }
-              } else if (Number(message.created_at ?? 0) > Number(rows[0].created_at ?? 0)) {
-                await upsertRecord(db, "messages", message, "id");
-              }
-            }
-            await applyTombstoneMap(db, "messages", file.deleted, undefined, forceApply, deviceId);
-          },
-          "apply chat day file",
-        );
-        mergedDayVersions[day] = file.updatedAt;
-        if (day > pulledDay) {
-          await setMetadata(CHAT_PULLED_DAY_KEY, day);
-        }
-        await setMetadata(CHAT_MERGED_DAYS_KEY, JSON.stringify(mergedDayVersions));
-        await sleep(0);
-      }
-
-      // Push: day files containing messages created after our last push.
-      if (!receiveOnly) {
-        const pushedAt = legacyImported
-          ? 0
-          : Number((await getMetadata(CHAT_PUSHED_AT_KEY)) ?? 0);
-        const newMessages = await db
-          .select<Row>("SELECT * FROM messages WHERE created_at > ?", [pushedAt])
-          .catch(() => [] as Row[]);
-        const byDay = new Map<string, Row[]>();
-        for (const message of newMessages) {
-          const day = dayKeyOf(Number(message.created_at ?? Date.now()));
-          const list = byDay.get(day) ?? [];
-          list.push(message);
-          byDay.set(day, list);
-        }
-        for (const [day, localMessages] of byDay) {
-          const remote = await backend.getJSON<ChatDayFile>(`${CHAT_DIR}/${day}.json`);
-          const file: ChatDayFile = {
-            schemaVersion: 1,
-            date: day,
-            messages: mergeItemRows(localMessages, remote?.messages, "created_at"),
-            deleted: remote?.deleted,
-            updatedAt: Date.now(),
-          };
-          await backend.putJSON(`${CHAT_DIR}/${day}.json`, file);
-          mergedDayVersions[day] = file.updatedAt;
-          changes += localMessages.length;
-          await sleep(0);
-        }
-        if (byDay.size > 0) {
-          await setMetadata(CHAT_MERGED_DAYS_KEY, JSON.stringify(mergedDayVersions));
-        }
-        await setMetadata(CHAT_PUSHED_AT_KEY, String(Date.now()));
-      }
-    }
-
     // 7. Profile files — one uniform single-table file per table
     console.log("[PBT] phase7 profile receiveOnly=", receiveOnly);
     if (!receiveOnly) {
       progress("同步标签与技能...");
-      const profileTables = ["tags", "book_tags", "book_groups", "skills"];
+      const profileTables = ["tags", "book_tags", "book_groups"];
       for (const table of profileTables) {
         const path = `${PROFILE_DIR}/${table}.json`;
         const remote = await backend.getJSON<ProfileSyncFile>(path);
@@ -1009,9 +792,6 @@ export async function runPerBookSync(
         books[id] = mergeIndexEntry(books[id], entry);
       }
       const threads: Record<string, ThreadIndexEntry> = { ...(freshRemote.threads ?? {}) };
-      for (const [id, entry] of Object.entries(pendingIndexThreads)) {
-        threads[id] = mergeIndexEntry(threads[id], entry);
-      }
       const indexFile: SyncIndexFile = {
         schemaVersion: 2,
         updatedAt: Date.now(),
