@@ -36,34 +36,33 @@ function migrateSettingsState(state: SettingsState): SettingsState {
 }
 
 export const useSettingsStore = create<SettingsState>()(
-  withPersist("settings", (set, get, api) => {
-    return {
-      readSettings: { ...defaultReadSettings },
-      settingsUpdatedAt: 0,
-      hasCompletedOnboarding: false,
-      showOnboardingGuide: false,
-      _hasHydrated: false,
+  withPersist(
+    "settings",
+    (set) => {
+      return {
+        readSettings: { ...defaultReadSettings },
+        settingsUpdatedAt: 0,
+        hasCompletedOnboarding: false,
+        showOnboardingGuide: false,
+        _hasHydrated: false,
 
-      completeOnboarding: () => {
-        set({ hasCompletedOnboarding: true, showOnboardingGuide: false });
-      },
+        completeOnboarding: () => {
+          set({ hasCompletedOnboarding: true, showOnboardingGuide: false });
+        },
 
-      setShowOnboardingGuide: (show: boolean) => {
-        set({ showOnboardingGuide: show });
-      },
+        setShowOnboardingGuide: (show: boolean) => {
+          set({ showOnboardingGuide: show });
+        },
 
-      updateReadSettings: (updates: Partial<ReadSettings>) => {
-        set((state) => ({
-          readSettings: { ...state.readSettings, ...updates },
-          settingsUpdatedAt: Date.now(),
-        }));
-      },
-    };
-  }),
-  {
-    onRehydrateStorage: () => (state) => {
-      state!._hasHydrated = true;
-      migrateSettingsState(state!);
+        updateReadSettings: (updates: Partial<ReadSettings>) => {
+          set((state) => ({
+            readSettings: { ...state.readSettings, ...updates },
+            settingsUpdatedAt: Date.now(),
+          }));
+        },
+      };
     },
-  },
+    undefined,
+    migrateSettingsState,
+  ),
 );
